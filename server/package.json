@@ -1,0 +1,44 @@
+{
+  "name": "authentification-jwt",
+  "version": "1.0.0",
+  "description": "authentification avec jwt",
+  "keywords": [
+    "auth",
+    "authentification",
+    "jwt"
+  ],
+  "license": "ISC",
+  "author": "ouattara",
+  "main": "dist/app.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "ts-node-dev --files src/app.ts",
+    "build": "tsc && cp ./package.json ./dist",
+    "start": "node dist/app.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.2",
+    "express": "^5.1.0",
+    "express-validator": "^7.2.1",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.18.1",
+    "resend": "^6.0.3",
+    "ua-parser-js": "^2.0.5"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cookie-parser": "^1.4.9",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.3",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^24.3.1",
+    "@types/ua-parser-js": "^0.7.39",
+    "nodemon": "^3.1.10",
+    "ts-node": "^10.9.2",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.9.2"
+  }
+}
