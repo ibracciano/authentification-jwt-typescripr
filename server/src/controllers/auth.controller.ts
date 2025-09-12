@@ -1,4 +1,6 @@
 import { Request, Response } from "express";
+import speakeasy from "speakeasy";
+import qrcode from "qrcode";
 
 import {
   generateAccessToken,
@@ -262,6 +264,105 @@ export const resetPassword = async (req: Request, res: Response) => {
     await user.save();
 
     res.json({ message: "Mot de passe changé avec succès" });
+  } catch (error) {
+    res.status(500).json({ message: "Erreur serveur", error });
+  }
+};
+
+// Activer l'authentification à deux facteurs (2FA/MFA)
+
+// src/controllers/auth.controller.ts
+
+/**
+ * Étape 1 : Enrôlement - Génère un secret et un QR Code
+ * L'utilisateur doit être déjà authentifié (via son mot de passe) pour activer le MFA.
+ */
+export const setupMfa = async (req: Request, res: Response) => {
+  try {
+    // Récupère l'ID de l'utilisateur depuis le token JWT (ou la session)
+    const userId = req.user.id; // Supposant que votre middleware d'auth attache l'utilisateur à `req`
+
+    // Génère un nouveau secret pour l'utilisateur
+    // `name` est le nom de votre application qui apparaîtra dans l'app d'authentification
+    const secret = speakeasy.generateSecret({
+      name: `TerraOhada (${req.user.email})`,
+    });
+
+    // Sauvegarde temporairement le secret dans la base de données
+    // `ascii` est important car c'est ce que `verify` attendra
+    await UserModel.findByIdAndUpdate(userId, { mfaSecret: secret.ascii });
+
+    // Génère un QR Code que l'utilisateur scannera
+    qrcode.toDataURL(secret.otpauth_url!, (err, data_url) => {
+      if (err) {
+        return res
+          .status(500)
+          .json({ message: "Erreur lors de la génération du QR Code" });
+      }
+      // Envoie l'URL du QR Code au frontend pour qu'il puisse l'afficher
+      res.status(200).json({ qrCodeUrl: data_url });
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Erreur serveur", error });
+  }
+};
+
+/**
+ * Étape 2 : Vérification - Valide un token fourni par l'utilisateur
+ * Utilisé à la fois pour la confirmation de l'enrôlement et pour les connexions futures.
+ */
+export const verifyMfa = async (req: Request, res: Response) => {
+  try {
+    const { token } = req.body;
+    const userId = req.user.id;
+
+    const user = await UserModel.findById(userId);
+
+    if (!user || !user.mfaSecret) {
+      return res
+        .status(400)
+        .json({ message: "Le MFA n'est pas activé pour cet utilisateur." });
+    }
+
+    // Vérifie le token fourni par l'utilisateur
+    const isVerified = speakeasy.totp.verify({
+      secret: user.mfaSecret,
+      encoding: "ascii",
+      token: token,
+      window: 1, // Permet une tolérance de 1 pas de temps (30s) en avant ou en arrière
+    });
+
+    if (!isVerified) {
+      return res.status(400).json({ message: "Token invalide." });
+    }
+
+    // Si c'est la première vérification, on active définitivement le MFA
+    if (!user.isMfaEnabled) {
+      await UserModel.findByIdAndUpdate(userId, { isMfaEnabled: true });
+    }
+
+    // À ce stade, l'utilisateur est complètement authentifié.
+    // Vous pouvez générer un nouveau JWT final ici si nécessaire.
+    res.status(200).json({ message: "Authentification réussie." });
+  } catch (error) {
+    res.status(500).json({ message: "Erreur serveur", error });
+  }
+};
+
+/**
+ * Étape 3 : Désactivation - Permet à l'utilisateur de désactiver le MFA
+ */
+export const disableMfa = async (req: Request, res: Response) => {
+  try {
+    const userId = req.user.id;
+
+    // Supprime le secret et désactive le MFA
+    await UserModel.findByIdAndUpdate(userId, {
+      isMfaEnabled: false,
+      mfaSecret: "",
+    });
+
+    res.status(200).json({ message: "Le MFA a été désactivé avec succès." });
   } catch (error) {
     res.status(500).json({ message: "Erreur serveur", error });
   }

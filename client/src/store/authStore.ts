@@ -30,6 +30,7 @@ interface UserProfile {
   lastName: string;
   isVerified: boolean;
   createdAt: string;
+  isMfaEnabled: boolean; // Ajouté pour connaître l'état du MFA
 }
 
 type ErrorFormType = {
@@ -50,6 +51,16 @@ interface AuthState {
   errorForm: ErrorFormType[] | null;
   sessions: Session[] | null;
   sessionStats: any;
+  // --- Nouveaux états pour le MFA ---
+  /**
+   * Vrai si l'utilisateur a entré son mot de passe mais doit encore fournir un token MFA.
+   */
+  mfaRequired: boolean;
+  /**
+   * Stocke les données nécessaires à l'enrôlement du MFA, comme l'URL du QR Code.
+   */
+  mfaSetupData: { qrCodeUrl: string } | null;
+
   // Actions
   login: (email: string, password: string) => Promise<void>;
   register: (
@@ -66,6 +77,20 @@ interface AuthState {
   terminateSession: (sessionId: string) => Promise<void>;
   terminateAllOtherSessions: () => Promise<void>;
   getSessionStats: () => Promise<void>;
+  // --- Nouvelles actions pour le MFA ---
+  /**
+   * Démarre le processus d'enrôlement du MFA et récupère le QR Code.
+   */
+  setupMfa: () => Promise<void>;
+  /**
+   * Vérifie le token MFA (pour l'enrôlement ou la connexion).
+   * @param token Le code à 6 chiffres de l'application d'authentification.
+   */
+  verifyMfa: (token: string) => Promise<void>;
+  /**
+   * Désactive le MFA pour l'utilisateur.
+   */
+  disableMfa: () => Promise<void>;
 }
 
 const API_URL = import.meta.env.VITE_APP_API_URL;
@@ -83,9 +108,12 @@ export const useAuthStore = create<AuthState>()(
         errorForm: null,
         sessions: null,
         sessionStats: null,
+        // Initialisation des nouveaux états MFA
+        mfaRequired: false,
+        mfaSetupData: null,
 
         login: async (email: string, password: string) => {
-          set({ isLoading: true, error: null });
+          set({ isLoading: true, error: null, mfaRequired: false });
 
           try {
             const response = await axios.post(
@@ -99,23 +127,34 @@ export const useAuthStore = create<AuthState>()(
               }
             );
 
-            const { accessToken, user } = response.data;
+            const { accessToken, user, mfaRequired } = response.data;
 
             // console.log(accessToken, user);
 
-            set({
-              user,
-              accessToken,
-              isAuthenticated: true,
-              isLoading: false,
-            });
-
-            axios.defaults.headers.common[
-              "Authorization"
-            ] = `Bearer ${accessToken}`;
+            if (mfaRequired) {
+              // Si le MFA est requis, on ne finalise pas l'authentification.
+              // On stocke un token temporaire et on passe à l'étape de vérification MFA.
+              set({
+                isLoading: false,
+                mfaRequired: true,
+                accessToken, // Ce token est temporaire, uniquement pour l'appel verifyMfa
+                user,
+              });
+            } else {
+              set({
+                user,
+                accessToken,
+                isAuthenticated: true,
+                isLoading: false,
+                mfaRequired: false,
+              });
+              axios.defaults.headers.common[
+                "Authorization"
+              ] = `Bearer ${accessToken}`;
+              await get().fetchUserProfile();
+            }
 
             // Charger le profil après la connexion
-            await get().fetchUserProfile();
           } catch (error: any) {
             set({
               error: error.response?.data?.message || "Login failed",
@@ -177,6 +216,102 @@ export const useAuthStore = create<AuthState>()(
             });
 
             delete axios.defaults.headers.common["Authorization"];
+          }
+        },
+
+        // --- Implémentation des nouvelles actions MFA ---
+
+        /**
+         * Action pour démarrer l'enrôlement du MFA.
+         * Elle appelle le backend pour générer un secret et un QR Code.
+         */
+        setupMfa: async () => {
+          set({ isLoading: true, error: null });
+          try {
+            const response = await axios.post(
+              `${API_URL}/auth/mfa/setup`,
+              {},
+              {
+                headers: { Authorization: `Bearer ${get().accessToken}` },
+              }
+            );
+            // Stocke l'URL du QR Code pour l'afficher à l'utilisateur
+            set({
+              mfaSetupData: { qrCodeUrl: response.data.qrCodeUrl },
+              isLoading: false,
+            });
+          } catch (error: any) {
+            set({
+              error: error.response?.data?.message || "MFA setup failed",
+              isLoading: false,
+            });
+            throw error;
+          }
+        },
+
+        /**
+         * Action pour vérifier un token MFA.
+         * Utilisée après le login ou pendant l'enrôlement.
+         */
+        verifyMfa: async (token: string) => {
+          set({ isLoading: true, error: null });
+          try {
+            // Le token JWT (temporaire ou final) est déjà dans l'en-tête grâce au login ou au middleware
+            const response = await axios.post(
+              `${API_URL}/auth/mfa/verify`,
+              { token },
+              {
+                headers: { Authorization: `Bearer ${get().accessToken}` },
+              }
+            );
+
+            // Le backend retourne le token d'accès final et les données utilisateur
+            const { accessToken, user } = response.data;
+
+            // Finalise l'authentification
+            set({
+              isAuthenticated: true,
+              mfaRequired: false,
+              isLoading: false,
+              accessToken,
+              user,
+              mfaSetupData: null, // Nettoie les données de setup
+            });
+            axios.defaults.headers.common[
+              "Authorization"
+            ] = `Bearer ${accessToken}`;
+            await get().fetchUserProfile();
+          } catch (error: any) {
+            set({
+              error: error.response?.data?.message || "MFA verification failed",
+              isLoading: false,
+            });
+            throw error;
+          }
+        },
+
+        /**
+         * Action pour désactiver le MFA.
+         */
+        disableMfa: async () => {
+          set({ isLoading: true, error: null });
+          try {
+            await axios.post(
+              `${API_URL}/auth/mfa/disable`,
+              {},
+              {
+                headers: { Authorization: `Bearer ${get().accessToken}` },
+              }
+            );
+            set({ isLoading: false });
+            // Met à jour le profil utilisateur pour refléter le changement
+            await get().fetchUserProfile();
+          } catch (error: any) {
+            set({
+              error: error.response?.data?.message || "Failed to disable MFA",
+              isLoading: false,
+            });
+            throw error;
           }
         },
 

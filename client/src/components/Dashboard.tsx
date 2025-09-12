@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useAuthStore } from "../store/authStore";
 import { Link } from "react-router-dom";
+import MfaSetup from "./MfaSetup";
 
 const Dashboard: React.FC = () => {
   const { user, logout, userProfile, fetchUserProfile } = useAuthStore();
@@ -238,7 +239,7 @@ const Dashboard: React.FC = () => {
                       </button>
                     </div>
 
-                    <div className="border border-gray-200 rounded-lg p-6">
+                    {/* <div className="border border-gray-200 rounded-lg p-6">
                       <h3 className="text-md font-medium text-gray-900 mb-3">
                         Authentification à deux facteurs
                       </h3>
@@ -249,7 +250,9 @@ const Dashboard: React.FC = () => {
                       <button className="bg-gray-600 text-white px-4 py-2 rounded-md hover:bg-gray-700 transition-colors text-sm">
                         Activer la 2FA
                       </button>
-                    </div>
+                    </div> */}
+
+                    <MfaSetup />
 
                     <div className="border border-gray-200 rounded-lg p-6">
                       <h3 className="text-md font-medium text-gray-900 mb-3">

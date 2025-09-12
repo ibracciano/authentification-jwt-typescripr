@@ -11,6 +11,8 @@ export interface IUser extends Document {
   verificationCodeExpires?: Date;
   resetPasswordToken?: string;
   resetPasswordExpires?: Date;
+  isMfaEnabled: boolean;
+  mfaSecret?: string; // Le secret sera stocké ici
   comparePassword(candidatePassword: string): Promise<boolean>;
 }
 
@@ -21,6 +23,14 @@ const userSchema = new Schema<IUser>(
     firstName: { type: String, required: true },
     lastName: { type: String, required: true },
     isVerified: { type: Boolean, default: false },
+    isMfaEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    mfaSecret: {
+      type: String,
+      default: "",
+    },
     verificationCode: String,
     verificationCodeExpires: Date,
     resetPasswordToken: String,
